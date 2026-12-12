@@ -9,7 +9,7 @@ This document guides AI coding/coaching agents and operators managing **Garmin M
 - **Host**: `pepnet.at` (`x86_64` Linux)
 - **AI SSH Access (`ssh pepnet-llm`)**:
   - AI coding and coaching agents **must** connect using the local `ssh pepnet-llm` SSH alias (which connects as a dedicated, unprivileged user outside the `sudo` and `docker` groups), never as the administrative deployment account.
-  - The AI SSH user has no access to `/opt/pepnet/garmin-monitor/data/garmin_tokens` (`0700`), read-only access to `/opt/pepnet/garmin-monitor/data/garmin.db` (`0644`), and group write access to `/opt/pepnet/garmin-monitor/data/plan.yaml` (`0664`).
+  - The AI SSH user has no access to `/opt/pepnet/garmin-monitor/data/garmin_tokens` (`0700`), read-only access to `/opt/pepnet/garmin-monitor/data/garmin.db` (`0644`), and group write access to `/opt/pepnet/garmin-monitor/data/agent/{plan,stammdaten}.yaml` (`0775` dir, `0664` files, `josef:llm`).
   - Scoped `sudoers` rules allow passwordless execution of `docker ps`, `docker stats --no-stream`, `docker logs *`, and `docker exec garmin-monitor python -m garmin_monitor *`.
   - **Deployed Stacks**:
     - Reverse proxy stack: `/opt/pepnet/docker-compose.yml` and `/opt/pepnet/caddy/Caddyfile` (`caddy:2-alpine` attached to Docker network `pepnet_web_net`).
@@ -162,14 +162,14 @@ days:
 ```
 
 ### 3.3 Applying a Plan or Stammdaten Update on `pepnet.at`
-`/opt/pepnet/garmin-monitor/data/plan.yaml` has group-writable (`0664`) permissions so the AI SSH account can write updated plan YAML content directly before applying it via the scoped `sudo` CLI rule:
+`/opt/pepnet/garmin-monitor/data/agent/` has group-writable (`0775`, `josef:llm`) permissions (`0664` files) so the AI SSH account can write updated YAML content directly before applying it via the scoped `sudo` CLI rule:
 ```bash
-# 1. Upload the updated plan (including optional stammdaten) to /opt/pepnet/garmin-monitor/data/plan.yaml
-cat updated_plan.yaml | ssh pepnet-llm "cat > /opt/pepnet/garmin-monitor/data/plan.yaml"
+# 1. Upload the updated plan (or stammdaten) to /opt/pepnet/garmin-monitor/data/agent/
+cat updated_plan.yaml | ssh pepnet-llm "cat > /opt/pepnet/garmin-monitor/data/agent/plan.yaml"
 
 # 2. Apply the plan (or standalone stammdaten) via the container CLI
-ssh pepnet-llm "sudo docker exec garmin-monitor python -m garmin_monitor plan apply /data/plan.yaml"
-ssh pepnet-llm "sudo docker exec garmin-monitor python -m garmin_monitor stammdaten apply /data/plan.yaml"
+ssh pepnet-llm "sudo docker exec garmin-monitor python -m garmin_monitor plan apply /data/agent/plan.yaml"
+ssh pepnet-llm "sudo docker exec garmin-monitor python -m garmin_monitor stammdaten apply /data/agent/stammdaten.yaml"
 
 # 3. Verify the updated plan and stammdaten summaries
 ssh pepnet-llm "sudo docker exec garmin-monitor python -m garmin_monitor plan summary"
