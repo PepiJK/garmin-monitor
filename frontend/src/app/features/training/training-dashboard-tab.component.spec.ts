@@ -104,6 +104,38 @@ const SAMPLE_DASHBOARD: TrainingDashboardResponse = {
       target_percentage: 5.0,
     },
   ],
+  gear: [
+    {
+      gear_uuid: 'shoe-1',
+      display_name: 'Daily Trainer',
+      gear_type: 'shoes',
+      brand: 'ASICS',
+      model: 'Novablast 5',
+      status: 'active',
+      date_begin: '2026-08-12',
+      total_distance_km: 245.3,
+      max_distance_km: 600,
+      usage_pct: 40.9,
+      remaining_km: 354.7,
+      total_activities: 32,
+      is_default_running: true,
+    },
+    {
+      gear_uuid: 'shoe-2',
+      display_name: 'Brooks Ghost 16',
+      gear_type: 'shoes',
+      brand: 'Brooks',
+      model: 'Ghost 16',
+      status: 'retired',
+      date_begin: '2025-01-10',
+      total_distance_km: 610.0,
+      max_distance_km: 600,
+      usage_pct: 101.7,
+      remaining_km: 0,
+      total_activities: 80,
+      is_default_running: false,
+    },
+  ],
   current_week_activities: [
     {
       activity_id: 1,
@@ -212,6 +244,13 @@ describe('TrainingDashboardTabComponent', () => {
     expect(el.querySelector('[data-testid="race-predictions-panel"]')?.textContent).toContain(
       '3:29:18',
     );
+    const gearPanelText = el.querySelector('[data-testid="gear-panel"]')?.textContent ?? '';
+    expect(gearPanelText).toContain('Daily Trainer');
+    expect(gearPanelText).toContain('ASICS Novablast 5');
+    expect(gearPanelText).toContain('245,3');
+    expect(gearPanelText).toContain('354,7 km left');
+    expect(gearPanelText).toContain('Default');
+    expect(gearPanelText).toContain('Retired');
     expect(el.textContent).toContain('Prater Hauptallee Tempo');
     expect(el.textContent).toContain('Barbell & Kettlebell Full Body');
     expect(el.textContent).toContain('Mon, 02.11.2026, 07:30');
@@ -255,5 +294,15 @@ describe('TrainingDashboardTabComponent', () => {
     };
     expect(zoneOpts.series.length).toBe(5);
     expect(zoneOpts.series[1].data).toEqual([65.7, 38.5]);
+  });
+
+  it('computes gear usage bar classes for normal, warning, and critical wear', () => {
+    const fixture = TestBed.createComponent(TrainingDashboardTabComponent);
+    const comp = fixture.componentInstance;
+    expect(comp.gearUsageBarClass(50)).toContain('bg-sky-500');
+    expect(comp.gearUsageBarClass(85)).toContain('bg-amber-400');
+    expect(comp.gearUsageBarClass(98)).toContain('bg-red-400');
+    expect(comp.clampPercent(115)).toBe(100);
+    expect(comp.clampPercent(-5)).toBe(0);
   });
 });

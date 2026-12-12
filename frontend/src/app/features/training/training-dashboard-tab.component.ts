@@ -3,6 +3,7 @@ import { EChartsCoreOption } from 'echarts/core';
 import { NgxEchartsDirective } from 'ngx-echarts';
 import {
   CompletedWorkoutItem,
+  GearItem,
   HealthDayWindow,
   HrZoneWindowItem,
   RacePredictionItem,
@@ -404,6 +405,111 @@ export function buildHrZoneWeeklyChartOptions(series: WeeklyTrainingPoint[]): EC
                 </div>
                 <div class="mt-1 font-mono text-xs tabular-nums text-sky-300">
                   Target pace: {{ pred.predicted_pace_min_per_km }} /km
+                </div>
+              </div>
+            }
+          </div>
+        </section>
+      }
+
+      <!-- Running Shoes & Gear Mileage Strip -->
+      @if (gearItems().length > 0) {
+        <section
+          aria-label="Running shoes and gear mileage"
+          class="rounded-lg border border-slate-800 bg-slate-900/90 p-5"
+          data-testid="gear-panel"
+        >
+          <div
+            class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3.5"
+          >
+            <div>
+              <h2 class="text-base font-semibold text-slate-100">Running shoes &amp; gear</h2>
+              <p class="text-xs text-slate-400">
+                Cumulative mileage synced from Garmin Connect gear tracking
+              </p>
+            </div>
+            <span class="font-mono text-xs tabular-nums text-slate-400">
+              {{ gearItems().length }} tracked
+            </span>
+          </div>
+
+          <div
+            class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+            data-testid="gear-grid"
+          >
+            @for (item of gearItems(); track item.gear_uuid) {
+              <div
+                class="rounded-md border border-slate-800 bg-slate-950/70 p-4"
+                [attr.data-testid]="'gear-card-' + item.gear_uuid"
+              >
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="truncate text-sm font-semibold text-slate-100">
+                      {{ item.display_name }}
+                    </div>
+                    @if (formatGearSubtitle(item); as subtitle) {
+                      <div class="truncate text-xs text-slate-400">{{ subtitle }}</div>
+                    }
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1.5">
+                    @if (item.is_default_running) {
+                      <span
+                        class="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-sky-300"
+                      >
+                        Default
+                      </span>
+                    }
+                    <span
+                      [class]="
+                        item.status === 'active'
+                          ? 'rounded border border-teal-500/30 bg-teal-500/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-teal-300'
+                          : 'rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-400'
+                      "
+                    >
+                      {{ item.status === 'active' ? 'Active' : 'Retired' }}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="mt-3 flex items-baseline gap-2">
+                  <span class="font-mono text-2xl font-bold tabular-nums text-slate-100">
+                    {{ formatNum(item.total_distance_km, 1) }}
+                  </span>
+                  <span class="text-xs font-medium text-slate-400">
+                    @if (item.max_distance_km) {
+                      / {{ formatNum(item.max_distance_km, 0) }} km
+                    } @else {
+                      km
+                    }
+                  </span>
+                </div>
+
+                @if (item.usage_pct !== null && item.usage_pct !== undefined) {
+                  <div class="mt-2.5">
+                    <div class="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                      <div
+                        [class]="gearUsageBarClass(item.usage_pct)"
+                        [style.width.%]="clampPercent(item.usage_pct)"
+                      ></div>
+                    </div>
+                    <div
+                      class="mt-1 flex items-center justify-between font-mono text-[11px] tabular-nums text-slate-400"
+                    >
+                      <span>{{ formatNum(item.usage_pct, 0) }}% used</span>
+                      @if (item.remaining_km !== null && item.remaining_km !== undefined) {
+                        <span>{{ formatNum(item.remaining_km, 1) }} km left</span>
+                      }
+                    </div>
+                  </div>
+                }
+
+                <div
+                  class="mt-2.5 flex items-center justify-between font-mono text-[11px] tabular-nums text-slate-400"
+                >
+                  <span>{{ item.total_activities }} activities</span>
+                  @if (item.date_begin) {
+                    <span>Since {{ formatDate(item.date_begin) }}</span>
+                  }
                 </div>
               </div>
             }
@@ -861,8 +967,37 @@ export class TrainingDashboardTabComponent {
     buildHrZoneWeeklyChartOptions(this.dashboard()?.weekly_series ?? []),
   );
 
+  readonly gearItems = computed<GearItem[]>(() => this.dashboard()?.gear ?? []);
+
   formatNum(val: number | null | undefined, decimals: number): string {
     return formatGermanNumber(val, decimals);
+  }
+
+  formatDate(isoDate: string | null | undefined): string {
+    return formatGermanDate(isoDate);
+  }
+
+  formatGearSubtitle(item: GearItem): string {
+    const parts = [item.brand, item.model].filter((p): p is string => Boolean(p && p.trim()));
+    const joined = parts.join(' ');
+    if (!joined || joined.toLowerCase() === item.display_name.toLowerCase()) {
+      return '';
+    }
+    return joined;
+  }
+
+  clampPercent(pct: number): number {
+    return Math.min(100, Math.max(0, pct));
+  }
+
+  gearUsageBarClass(pct: number): string {
+    if (pct >= 95) {
+      return 'h-full rounded-full bg-red-400';
+    }
+    if (pct >= 80) {
+      return 'h-full rounded-full bg-amber-400';
+    }
+    return 'h-full rounded-full bg-sky-500';
   }
 
   formatDistanceOrSets(act: CompletedWorkoutItem): string {

@@ -283,3 +283,61 @@ class GarminClient:
         except Exception as exc:
             logger.debug(f"Optional get_scheduled_workouts_by_period call skipped: {exc}")
             return None
+
+    def fetch_gear(self) -> list[JsonDict]:
+        """Fetch user gear (shoes, etc.) and distance stats from Garmin Connect."""
+        items: list[JsonDict] = []
+
+        if hasattr(self.api, "get_gear_list"):
+            try:
+                res = self._call_with_backoff(
+                    lambda: self.api.get_gear_list(start=0, limit=50),
+                    "get_gear_list",
+                )
+                if isinstance(res, list):
+                    items = [dict(item) for item in res if isinstance(item, dict)]
+            except Exception as exc:
+                logger.warning(f"Garmin v2 get_gear_list failed, trying legacy fallback: {exc}")
+
+        if not items and hasattr(self.api, "get_gear"):
+            try:
+                profile = self._safe_fetch_dict(
+                    lambda: self.api.get_user_profile(), "get_user_profile"
+                )
+                profile_pk = None
+                if isinstance(profile, dict):
+                    profile_pk = (
+                        profile.get("userProfileNumber")
+                        or profile.get("profileId")
+                        or profile.get("id")
+                    )
+                if profile_pk is not None:
+                    legacy = self._call_with_backoff(
+                        lambda: self.api.get_gear(str(profile_pk)),
+                        f"get_gear({profile_pk})",
+                    )
+                    if isinstance(legacy, list):
+                        items = [dict(item) for item in legacy if isinstance(item, dict)]
+            except Exception as exc:
+                logger.warning(f"Garmin legacy get_gear failed: {exc}")
+
+        if not items:
+            return []
+
+        if hasattr(self.api, "get_gear_stats"):
+            for item in items:
+                uuid = item.get("uuid")
+                has_distance = (
+                    item.get("totalDistance") is not None
+                    or item.get("totalMeters") is not None
+                    or item.get("currentUsageDistanceMeters") is not None
+                )
+                if uuid and not has_distance:
+                    stats = self._safe_fetch_dict(
+                        lambda u=str(uuid): self.api.get_gear_stats(u),
+                        f"get_gear_stats({uuid})",
+                    )
+                    if isinstance(stats, dict) and stats:
+                        item["stats"] = stats
+
+        return items

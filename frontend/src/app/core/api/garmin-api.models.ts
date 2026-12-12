@@ -31,6 +31,7 @@ export interface SyncResultResponse {
   days_synced: number;
   activities_synced: number;
   health_days_synced: number;
+  gear_synced?: number;
   planned_workouts_synced?: number;
   start_date: string;
   end_date: string;
@@ -132,6 +133,22 @@ export interface HrZoneWindowItem {
   target_percentage: number;
 }
 
+export interface GearItem {
+  gear_uuid: string;
+  display_name: string;
+  gear_type: string;
+  brand?: string | null;
+  model?: string | null;
+  status: string;
+  date_begin?: string | null;
+  total_distance_km: number;
+  max_distance_km?: number | null;
+  usage_pct?: number | null;
+  remaining_km?: number | null;
+  total_activities: number;
+  is_default_running: boolean;
+}
+
 export interface TrainingDashboardResponse {
   reference_date: string;
   days_requested?: number;
@@ -153,6 +170,7 @@ export interface TrainingDashboardResponse {
   vo2_max_series?: Vo2MaxPoint[];
   race_predictions?: RacePredictionsSummary | null;
   hr_zones_window?: HrZoneWindowItem[];
+  gear?: GearItem[];
 }
 
 export interface PlanDayItem {

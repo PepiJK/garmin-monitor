@@ -133,6 +133,24 @@ class HrZoneWindowItem(BaseModel):
     target_percentage: float
 
 
+class GearItem(BaseModel):
+    """Synced Garmin gear item (running shoes, equipment) with cumulative mileage."""
+
+    gear_uuid: str
+    display_name: str
+    gear_type: str
+    brand: str | None = None
+    model: str | None = None
+    status: str = "active"
+    date_begin: str | None = None
+    total_distance_km: float = 0.0
+    max_distance_km: float | None = None
+    usage_pct: float | None = None
+    remaining_km: float | None = None
+    total_activities: int = 0
+    is_default_running: bool = False
+
+
 class TrainingDashboardResponse(BaseModel):
     """Response payload for GET /api/training/dashboard."""
 
@@ -156,6 +174,7 @@ class TrainingDashboardResponse(BaseModel):
     vo2_max_series: list[Vo2MaxPoint] = []
     race_predictions: RacePredictionsSummary | None = None
     hr_zones_window: list[HrZoneWindowItem] = []
+    gear: list[GearItem] = []
 
 
 class StammdatenItem(BaseModel):
@@ -496,6 +515,18 @@ async def get_training_dashboard(
             """,
             (history_start.isoformat(), query_end.isoformat()),
         ).fetchall()
+        gear_rows_raw = conn.execute(
+            """
+            SELECT * FROM gear
+            ORDER BY
+                CASE WHEN status = 'active' THEN 0 ELSE 1 END ASC,
+                is_default_running DESC,
+                total_distance_m DESC,
+                display_name ASC
+            """
+        ).fetchall()
+
+    gear_items = [_row_to_gear_item(dict(r)) for r in gear_rows_raw]
 
     rows = [
         r for r in all_rows if query_start <= date.fromisoformat(str(r["date_local"])) <= query_end
@@ -709,6 +740,31 @@ async def get_training_dashboard(
         vo2_max_series=vo2_max_series,
         race_predictions=race_predictions,
         hr_zones_window=hr_zones_window,
+        gear=gear_items,
+    )
+
+
+def _row_to_gear_item(row: dict[str, Any]) -> GearItem:
+    """Convert a SQLite gear row into a GearItem API payload."""
+    total_km = round(float(row.get("total_distance_m") or 0.0) / 1000.0, 1)
+    max_m = row.get("max_distance_m")
+    max_km = round(float(max_m) / 1000.0, 1) if max_m is not None and float(max_m) > 0 else None
+    usage_pct = round((total_km / max_km) * 100.0, 1) if max_km and max_km > 0 else None
+    remaining_km = round(max(0.0, max_km - total_km), 1) if max_km and max_km > 0 else None
+    return GearItem(
+        gear_uuid=str(row["gear_uuid"]),
+        display_name=str(row["display_name"]),
+        gear_type=str(row.get("gear_type") or "unknown"),
+        brand=row.get("brand"),
+        model=row.get("model"),
+        status=str(row.get("status") or "active"),
+        date_begin=row.get("date_begin"),
+        total_distance_km=total_km,
+        max_distance_km=max_km,
+        usage_pct=usage_pct,
+        remaining_km=remaining_km,
+        total_activities=int(row.get("total_activities") or 0),
+        is_default_running=bool(row.get("is_default_running")),
     )
 
 

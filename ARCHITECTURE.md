@@ -50,7 +50,7 @@ flowchart LR
 
 ## Data Stores
 
-- `SQLite Database (data/garmin.db)`: Owned by `backend` (`garmin_monitor.db`); stores `activities`, `daily_health`, `sync_runs`, `training_plans`, `plan_days`, and `stammdaten` tables in Write-Ahead Logging (`WAL`) mode with `busy_timeout = 5000`.
+- `SQLite Database (data/garmin.db)`: Owned by `backend` (`garmin_monitor.db`); stores `activities`, `daily_health`, `gear`, `sync_runs`, `training_plans`, `plan_days`, and `stammdaten` tables in Write-Ahead Logging (`WAL`) mode with `busy_timeout = 5000`.
 - `Garmin OAuth Token Store (data/garmin_tokens/)`: Owned by `backend` (`garmin_monitor.garmin_client`); persists `python-garminconnect` OAuth1/OAuth2 session tokens on disk for headless token refresh.
 
 ## External Integrations
@@ -112,6 +112,8 @@ flowchart LR
   - `activity_id` (PK), `activity_name`, `sport_type`, `start_time_local`, `date_local`, `duration_sec`, `distance_m`, `avg_hr`, `max_hr`, `avg_speed_mps`, `calories`, `elevation_gain_m`, `aerobic_te`, `anaerobic_te`, `training_load`, `associated_workout_id`, `raw_json`, `synced_at`.
 - **Stored Daily Health Metrics (`daily_health` table)**:
   - `date` (PK, `YYYY-MM-DD`), Sleep (`sleep_score`, `sleep_qualifier`, `sleep_total_sec`, `sleep_deep_sec`, `sleep_light_sec`, `sleep_rem_sec`, `sleep_awake_sec`), HRV (`hrv_nightly_avg`, `hrv_weekly_avg`, `hrv_baseline_low`, `hrv_baseline_high`, `hrv_status`), Heart Rate (`resting_hr`, `min_hr`, `max_hr`), Stress (`stress_avg`, `stress_max`), Body Battery (`body_battery_high`, `body_battery_low`), SpO2 (`spo2_avg`, `spo2_low`), Respiration (`respiration_avg`), Steps (`steps`), Training Readiness (`training_readiness_score`, `training_readiness_level`), `raw_json`, `synced_at`.
+- **Stored Gear & Shoe Mileage (`gear` table)**:
+  - `gear_uuid` (PK), `display_name`, `gear_type`, `brand`, `model`, `status` (`active` | `retired`), `date_begin`, `date_end`, `total_distance_m`, `max_distance_m`, `total_activities`, `is_default_running`, `raw_json`, `synced_at`. Synced on each Garmin Connect sync cycle via `get_gear_list` (v2) with legacy `get_gear` + `get_gear_stats` fallback and served in `GET /api/training/dashboard` (`gear`).
 - **Sync Execution Logs (`sync_runs` table)**:
   - `id` (PK), `started_at`, `finished_at`, `status` (`running` | `success` | `error`), `days_requested`, `activities_synced`, `health_days_synced`, `error_message`.
 
@@ -209,3 +211,5 @@ Evaluated across the daily health series and sync status, returning severity-ran
 **Race Predictions** (`RacePredictionsSummary`): Estimated finish times and target paces for `5 km`, `10 km`, `Halbmarathon` (`21,1 km`), and `Marathon` (`42,2 km`) sourced from synced Garmin `race_predictions` telemetry or computed via the Daniels/Firstbeat oxygen-cost velocity model from the latest running VO₂ Max. _Avoid_: personal bests, race goals, target split table.
 
 **HR Zone Distribution** (`HrZoneWindowItem`): Weekly and selected-window running time-in-zone (`hrTimeInZone_1..5`) mapped to the 5 Sportordination heart-rate zones (`Z1 Regeneration` through `Z5 WSA VO2max`) and compared against the `65%` `Z2 GAT1 Basis` (`140–155 bpm`) aerobic base target. _Avoid_: heart rate histogram, cardio buckets, intensity score.
+
+**Gear** (`gear` / `GearItem`): Tracked running shoes and equipment synced from Garmin Connect (`gear-service`) with cumulative mileage (`total_distance_km`), optional retirement threshold (`max_distance_km`), remaining distance, and `active`/`retired` status, rendered in the `/training` Dashboard. _Avoid_: inventory, hardware profile, Stammdaten equipment.

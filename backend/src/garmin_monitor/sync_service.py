@@ -107,6 +107,27 @@ class DailyHealthRecord(BaseModel):
     synced_at: str
 
 
+class GearRecord(BaseModel):
+    """Normalized gear (shoe / equipment) row stored in the SQLite gear table."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    gear_uuid: str
+    display_name: str
+    gear_type: str = "unknown"
+    brand: str | None = None
+    model: str | None = None
+    status: str = "active"
+    date_begin: str | None = None
+    date_end: str | None = None
+    total_distance_m: float = 0.0
+    max_distance_m: float | None = None
+    total_activities: int = 0
+    is_default_running: int = 0
+    raw_json: str
+    synced_at: str
+
+
 class SyncResult(BaseModel):
     """Summary returned after executing a synchronization run."""
 
@@ -114,6 +135,7 @@ class SyncResult(BaseModel):
     days_synced: int
     activities_synced: int
     health_days_synced: int
+    gear_synced: int = 0
     planned_workouts_synced: int = 0
     start_date: str
     end_date: str
@@ -417,6 +439,146 @@ def upsert_daily_health(conn: sqlite3.Connection, record: DailyHealthRecord) -> 
     )
 
 
+def _extract_iso_date(value: Any) -> str | None:
+    """Normalize a Garmin date/timestamp string to YYYY-MM-DD."""
+    if not value:
+        return None
+    text = str(value).strip()
+    if len(text) >= 10 and text[4] == "-" and text[7] == "-":
+        return text[:10]
+    return None
+
+
+def _is_default_running_gear(raw: JsonDict) -> bool:
+    """Return True if the gear payload indicates it is default for running activities."""
+    assoc = raw.get("associatedActivityTypes")
+    if isinstance(assoc, list):
+        for entry in assoc:
+            if isinstance(entry, str) and "run" in entry.lower():
+                return True
+            if isinstance(entry, dict):
+                key = str(
+                    entry.get("activityTypeKey") or entry.get("typeKey") or entry.get("key") or ""
+                ).lower()
+                if "run" in key:
+                    return True
+    return False
+
+
+def parse_gear(raw: JsonDict, *, synced_at: str | None = None) -> GearRecord:
+    """Parse a Garmin Connect v2 or legacy gear payload (plus optional stats) into GearRecord."""
+    ts = synced_at or datetime.now(UTC).isoformat()
+    stats = raw.get("stats") if isinstance(raw.get("stats"), dict) else {}
+
+    gear_uuid = str(raw.get("uuid") or "").strip()
+    brand = str(raw.get("brand") or raw.get("gearMakeName") or "").strip() or None
+    model = str(raw.get("model") or raw.get("gearModelName") or "").strip() or None
+    custom_name = str(
+        raw.get("name") or raw.get("displayName") or raw.get("customMakeModel") or ""
+    ).strip()
+    if custom_name:
+        display_name = custom_name
+    elif brand and model:
+        display_name = f"{brand} {model}"
+    else:
+        display_name = brand or model or "Gear"
+
+    raw_type = str(raw.get("gearType") or raw.get("gearTypeName") or "unknown").strip().lower()
+    raw_status = str(raw.get("status") or raw.get("gearStatusName") or "active").strip().lower()
+    status = "retired" if "retire" in raw_status else "active"
+
+    distance_candidates = (
+        raw.get("currentUsageDistanceMeters"),
+        raw.get("totalDistance"),
+        raw.get("totalMeters"),
+        stats.get("totalDistance"),
+        stats.get("totalMeters"),
+    )
+    total_distance_m = 0.0
+    for cand in distance_candidates:
+        if cand is not None:
+            try:
+                total_distance_m = max(0.0, float(cand))
+                break
+            except TypeError, ValueError:
+                continue
+
+    max_candidates = (
+        raw.get("maxUsageDistanceMeters"),
+        raw.get("maximumMeters"),
+    )
+    max_distance_m: float | None = None
+    for cand in max_candidates:
+        if cand is not None:
+            try:
+                val = float(cand)
+                if val > 0.0:
+                    max_distance_m = val
+                break
+            except TypeError, ValueError:
+                continue
+
+    act_candidates = (raw.get("totalActivities"), stats.get("totalActivities"))
+    total_activities = 0
+    for cand in act_candidates:
+        if cand is not None:
+            try:
+                total_activities = max(0, int(cand))
+                break
+            except TypeError, ValueError:
+                continue
+
+    return GearRecord(
+        gear_uuid=gear_uuid,
+        display_name=display_name,
+        gear_type=raw_type or "unknown",
+        brand=brand,
+        model=model,
+        status=status,
+        date_begin=_extract_iso_date(raw.get("firstUseDate") or raw.get("dateBegin")),
+        date_end=_extract_iso_date(raw.get("retiredDate") or raw.get("dateEnd")),
+        total_distance_m=total_distance_m,
+        max_distance_m=max_distance_m,
+        total_activities=total_activities,
+        is_default_running=1 if _is_default_running_gear(raw) else 0,
+        raw_json=json.dumps(raw, separators=(",", ":"), sort_keys=True),
+        synced_at=ts,
+    )
+
+
+def upsert_gear(conn: sqlite3.Connection, record: GearRecord) -> None:
+    """Idempotently upsert a GearRecord into the SQLite gear table."""
+    conn.execute(
+        """
+        INSERT INTO gear (
+            gear_uuid, display_name, gear_type, brand, model, status,
+            date_begin, date_end, total_distance_m, max_distance_m,
+            total_activities, is_default_running, raw_json, synced_at
+        )
+        VALUES (
+            :gear_uuid, :display_name, :gear_type, :brand, :model, :status,
+            :date_begin, :date_end, :total_distance_m, :max_distance_m,
+            :total_activities, :is_default_running, :raw_json, :synced_at
+        )
+        ON CONFLICT(gear_uuid) DO UPDATE SET
+            display_name = excluded.display_name,
+            gear_type = excluded.gear_type,
+            brand = excluded.brand,
+            model = excluded.model,
+            status = excluded.status,
+            date_begin = excluded.date_begin,
+            date_end = excluded.date_end,
+            total_distance_m = excluded.total_distance_m,
+            max_distance_m = excluded.max_distance_m,
+            total_activities = excluded.total_activities,
+            is_default_running = excluded.is_default_running,
+            raw_json = excluded.raw_json,
+            synced_at = excluded.synced_at
+        """,
+        record.model_dump(),
+    )
+
+
 class SyncService:
     """Orchestrates downloading Garmin Connect data and persisting to SQLite."""
 
@@ -498,6 +660,19 @@ class SyncService:
                     upsert_daily_health(conn, health_record)
                     health_count += 1
 
+                gear_count = 0
+                if hasattr(self.client, "fetch_gear"):
+                    try:
+                        raw_gear_list = self.client.fetch_gear()
+                        for raw_gear in raw_gear_list:
+                            if not raw_gear.get("uuid"):
+                                continue
+                            gear_record = parse_gear(raw_gear, synced_at=synced_at)
+                            upsert_gear(conn, gear_record)
+                            gear_count += 1
+                    except Exception as gear_exc:
+                        logger.warning(f"Garmin gear sync skipped: {gear_exc}")
+
                 if self.post_sync_hook is not None:
                     self.post_sync_hook(conn, today_local)
 
@@ -525,6 +700,7 @@ class SyncService:
                     days_synced=effective_days,
                     activities_synced=activities_count,
                     health_days_synced=health_count,
+                    gear_synced=gear_count,
                     planned_workouts_synced=planned_synced,
                     start_date=start_date.isoformat(),
                     end_date=today_local.isoformat(),

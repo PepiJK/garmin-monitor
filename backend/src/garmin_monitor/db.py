@@ -136,6 +136,23 @@ CREATE TABLE IF NOT EXISTS stammdaten (
     reference_note TEXT,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS gear (
+    gear_uuid TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL,
+    gear_type TEXT NOT NULL DEFAULT 'unknown',
+    brand TEXT,
+    model TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    date_begin TEXT,
+    date_end TEXT,
+    total_distance_m REAL NOT NULL DEFAULT 0.0,
+    max_distance_m REAL,
+    total_activities INTEGER NOT NULL DEFAULT 0,
+    is_default_running INTEGER NOT NULL DEFAULT 0,
+    raw_json TEXT NOT NULL,
+    synced_at TEXT NOT NULL
+);
 """
 
 
